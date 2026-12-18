@@ -1,13 +1,13 @@
 // Lantern Duels entry point (Node 22, no dependencies).
 //
-//   node main.ts           rebuild dossier.json from game/ + screenshots/
+//   MAKEFUN_OUTPUT_DIR=out node main.ts   hand in game/ + screenshots/ + dossier.json
 //   node main.ts --serve   also serve game/ at http://localhost:8137
 //
 // The game itself is plain static files under game/ and needs no server;
 // this program only packages the dossier the judges read.
 
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, mkdirSync } from 'node:fs';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -19,9 +19,24 @@ const CAPS = {
   screenshots: { max: 4, max_bytes: 262_144 },
 };
 
+function copyTree(from: string, to: string): void {
+  mkdirSync(to, { recursive: true, mode: 0o755 });
+  for (const name of readdirSync(from)) {
+    const src = join(from, name);
+    const dst = join(to, name);
+    if (statSync(src).isDirectory()) copyTree(src, dst);
+    else writeFileSync(dst, readFileSync(src), { mode: 0o644 });
+  }
+}
+
 function rebuildDossier(): number {
-  const bytes = buildDossier(root, CAPS);
-  writeFileSync(join(root, 'dossier.json'), bytes);
+  // The grader mounts the repository read-only and hands in /output, so the
+  // game, screenshots and dossier all go to the output directory, never root.
+  const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+  copyTree(join(root, 'game'), join(out, 'game'));
+  copyTree(join(root, 'screenshots'), join(out, 'screenshots'));
+  const bytes = buildDossier(out, CAPS);
+  writeFileSync(join(out, 'dossier.json'), bytes, { mode: 0o644 });
   return bytes.length;
 }
 
